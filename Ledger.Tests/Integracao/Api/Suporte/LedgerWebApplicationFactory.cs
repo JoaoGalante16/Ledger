@@ -1,5 +1,8 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text;
 using Ledger.Application.Dtos.Auth;
 using Ledger.Application.Dtos.Contas;
 using Ledger.Domain.Constantes;
@@ -16,6 +19,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 using Respawn;
 using Testcontainers.PostgreSql;
@@ -144,6 +148,16 @@ public class LedgerWebApplicationFactory : WebApplicationFactory<Program>, IAsyn
         DataGravacao = DateTime.UtcNow,
         Descricao = "Depósito inicial"
     };
+
+    public static string CriarTokenJwt(string chave, string idUsuario, DateTime expiracao)
+    {
+        var credenciais = new SigningCredentials(
+            new SymmetricSecurityKey(Encoding.UTF8.GetBytes(chave)), SecurityAlgorithms.HmacSha256);
+        var token = new JwtSecurityToken("Ledger.Api", "Ledger.Api",
+            [new Claim(ClaimTypes.NameIdentifier, idUsuario)], expires: expiracao, signingCredentials: credenciais);
+
+        return new JwtSecurityTokenHandler().WriteToken(token);
+    }
 
     private static async Task RegistrarAsync(HttpClient client, string email, string senha)
     {

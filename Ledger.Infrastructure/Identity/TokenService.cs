@@ -1,8 +1,10 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using JwtRegisteredClaimNames = Microsoft.IdentityModel.JsonWebTokens.JwtRegisteredClaimNames;
 
@@ -43,5 +45,26 @@ public class TokenService
         );
         
         return new JwtSecurityTokenHandler().WriteToken(token);
+    }
+
+    public async Task<string?> LerIdDoTokenVencidoAsync(string token)
+    {
+        var parametros = _jwtConfiguracao.CriarParametrosDeValidacao();
+        parametros.ValidateLifetime = false;
+
+        var resultado = await new JsonWebTokenHandler().ValidateTokenAsync(token, parametros);
+        if (!resultado.IsValid) return null;
+
+        return resultado.ClaimsIdentity.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+    }
+
+    public string GerarRefreshToken()
+    {
+        return Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
+    }
+
+    public string GerarHash(string refreshToken)
+    {
+        return Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(refreshToken)));
     }
 }

@@ -7,11 +7,11 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ledger.Api.Controllers;
 
+[Authorize]
 [ApiController]
 [Route("[controller]")]
 public class ContaController : ApiControllerBase
 {
-    [Authorize]
     [HttpPost]
     public async Task<IActionResult> CriaConta([FromBody] CreateContaDto dto, [FromServices] CriarConta criarConta)
     {
@@ -19,7 +19,6 @@ public class ContaController : ApiControllerBase
         return Ok(conta);
     }
 
-    [Authorize]
     [HttpGet]
     public async Task<IActionResult> ListarContas([FromQuery] ParametrosPaginacaoDto paginacao, [FromServices] ListarContas listarContas)
     {
@@ -27,7 +26,6 @@ public class ContaController : ApiControllerBase
         return Ok(contas);
     }
 
-    [Authorize]
     [HttpPut("{numero}")]
     public async Task<IActionResult> AtualizaConta([FromBody] UpdateContaDto dto, int numero, [FromServices] AtualizarConta atualizarConta)
     {
@@ -36,7 +34,6 @@ public class ContaController : ApiControllerBase
         return NoContent();
     }
 
-    [Authorize]
     [HttpDelete("{numero}")]
     public async Task<IActionResult> ExcluirConta(int numero, [FromServices] RemoverConta removerConta)
     {
@@ -45,7 +42,6 @@ public class ContaController : ApiControllerBase
         return NoContent();
     }
 
-    [Authorize]
     [HttpGet("{numero}")]
     public async Task<IActionResult> BuscarContaPorNumero(int numero, [FromServices] BuscarConta buscarConta)
     {
@@ -54,7 +50,6 @@ public class ContaController : ApiControllerBase
         return Ok(resultado.Value);
     }
 
-    [Authorize]
     [HttpPost("{numero}/encerrar")]
     public async Task<IActionResult> EncerrarConta(int numero, [FromServices] EncerrarConta encerrarConta)
     {

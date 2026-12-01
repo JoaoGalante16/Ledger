@@ -1,4 +1,5 @@
 using Ledger.Domain.Repositories;
+using Ledger.Api.Autorizacao;
 using Ledger.Api.Extensions;
 using Ledger.Api.Handlers;
 using Ledger.Application.Interfaces;
@@ -10,12 +11,10 @@ using Ledger.Infrastructure.Repositories;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Serilog;
 using Serilog.Formatting.Compact;
 using System.Security.Claims;
-using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -73,20 +72,13 @@ builder.Services.AddIdentityCore<Usuario>()
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(opcoes =>
 {
     var jwt = builder.Configuration.GetSection("Jwt").Get<JwtConfiguracao>()!;
-
-    opcoes.TokenValidationParameters = new TokenValidationParameters
-    {
-        ValidateIssuer = true,
-        ValidIssuer = jwt.Emissor,
-        ValidateAudience = true,
-        ValidAudience = jwt.Destinatario,
-        ValidateLifetime = true,
-        ValidateIssuerSigningKey = true,
-        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.Chave))
-    };
+    opcoes.TokenValidationParameters = jwt.CriarParametrosDeValidacao();
 });
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(opcoes =>
+{
+    opcoes.AddPolicy(Politicas.AdministrarLancamentos, politica => politica.RequireRole("Admin"));
+});
 
 builder.Services.AddAutoMapper(cfg => { }, typeof(ContaProfile).Assembly);
 

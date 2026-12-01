@@ -48,4 +48,10 @@ public class TokenServiceTestes
         Assert.Equal("destinatario-teste", Assert.Single(token.Audiences));
         Assert.Equal(DateTime.UtcNow.AddMinutes(30), token.ValidTo, TimeSpan.FromMinutes(1));
     }
+
+    [Fact]
+    public void RefreshTokenEhDiferenteACadaChamada()
+    {
+        Assert.NotEqual(_service.GerarRefreshToken(), _service.GerarRefreshToken());
+    }
 }

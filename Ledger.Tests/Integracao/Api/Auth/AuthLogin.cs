@@ -1,12 +1,9 @@
-using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Security.Claims;
-using System.Text;
 using Ledger.Application.Dtos.Auth;
 using Ledger.Tests.Integracao.Api.Suporte;
-using Microsoft.IdentityModel.Tokens;
+using Microsoft.EntityFrameworkCore;
 
 namespace Ledger.Tests.Integracao.Api.Auth;
 
@@ -49,6 +46,24 @@ public class AuthLogin : IAsyncLifetime
     }
 
     [Fact]
+    public async Task LoginGravaOHashDoRefreshTokenComValidadeNoUsuario()
+    {
+        using var client = await ClienteComUsuarioRegistradoAsync();
+
+        var resposta = await client.PostAsJsonAsync("/auth/login",
+            new { email = "joao@teste.com", senha = LedgerWebApplicationFactory.SenhaPadrao },
+            TestContext.Current.CancellationToken);
+
+        var token = await resposta.Content.ReadFromJsonAsync<TokenDto>(TestContext.Current.CancellationToken);
+        await using var contexto = _app.CriarContexto();
+        var usuario = await contexto.Users.SingleAsync(u => u.Email == "joao@teste.com", TestContext.Current.CancellationToken);
+        Assert.False(string.IsNullOrWhiteSpace(token!.RefreshToken));
+        Assert.False(string.IsNullOrWhiteSpace(usuario.RefreshTokenHash));
+        Assert.NotEqual(token.RefreshToken, usuario.RefreshTokenHash);
+        Assert.Equal(DateTime.UtcNow.AddMinutes(120), usuario.RefreshTokenExpiraEm!.Value, TimeSpan.FromMinutes(1));
+    }
+
+    [Fact]
     public async Task LoginComSenhaErradaDevolve401()
     {
         using var client = await ClienteComUsuarioRegistradoAsync();
@@ -88,12 +103,14 @@ public class AuthLogin : IAsyncLifetime
         Assert.Equal(HttpStatusCode.Unauthorized, resposta.StatusCode);
     }
 
-    [Fact]
-    public async Task EndpointProtegidoSemTokenDevolve401()
+    [Theory]
+    [InlineData("/Conta")]
+    [InlineData("/Lancamento")]
+    public async Task EndpointProtegidoSemTokenDevolve401(string rota)
     {
         using var client = _app.CreateClient();
         
-        var resposta = await client.GetAsync("/Conta", TestContext.Current.CancellationToken);
+        var resposta = await client.GetAsync(rota, TestContext.Current.CancellationToken);
         
         Assert.Equal(HttpStatusCode.Unauthorized, resposta.StatusCode);
     }
@@ -110,14 +127,10 @@ public class AuthLogin : IAsyncLifetime
 
     private async Task<HttpStatusCode> ChamarContaComTokenAsync(string chave, DateTime expiracao)
     {
-        var credenciais = new SigningCredentials(
-            new SymmetricSecurityKey(Encoding.UTF8.GetBytes(chave)), SecurityAlgorithms.HmacSha256);
-        var token = new JwtSecurityToken("Ledger.Api", "Ledger.Api",
-            [new Claim(ClaimTypes.NameIdentifier, "id-qualquer")], expires: expiracao, signingCredentials: credenciais);
-
+        var token = LedgerWebApplicationFactory.CriarTokenJwt(chave, "id-qualquer", expiracao);
         using var client = _app.CreateClient();
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", new JwtSecurityTokenHandler().WriteToken(token));
+            new AuthenticationHeaderValue("Bearer", token);
         var resposta = await client.GetAsync("/Conta", TestContext.Current.CancellationToken);
         return resposta.StatusCode;
     }
