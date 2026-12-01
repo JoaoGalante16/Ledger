@@ -1,17 +1,21 @@
 using Ledger.Domain.Repositories;
 using Ledger.Api.Extensions;
 using Ledger.Api.Handlers;
+using Ledger.Application.Interfaces;
 using Ledger.Application.Profiles;
 using Ledger.Infrastructure.Data;
 using Ledger.Infrastructure.Data.Seeds;
 using Ledger.Infrastructure.Identity;
 using Ledger.Infrastructure.Repositories;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
 using Serilog;
 using Serilog.Formatting.Compact;
 using System.Security.Claims;
+using System.Text;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -61,7 +65,26 @@ builder.Services.AddSwaggerGen(options =>
 var connectionString = builder.Configuration.GetConnectionString("LedgerConnection");
 builder.Services.AddDbContext<LedgerContext>(opts => opts.UseLazyLoadingProxies().UseNpgsql(connectionString));
 
-builder.Services.AddIdentityApiEndpoints<Usuario>().AddRoles<IdentityRole>().AddEntityFrameworkStores<LedgerContext>();
+builder.Services.AddIdentityCore<Usuario>()
+    .AddRoles<IdentityRole>()
+    .AddEntityFrameworkStores<LedgerContext>()
+    .AddSignInManager();
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(opcoes =>
+{
+    var jwt = builder.Configuration.GetSection("Jwt").Get<JwtConfiguracao>()!;
+
+    opcoes.TokenValidationParameters = new TokenValidationParameters
+    {
+        ValidateIssuer = true,
+        ValidIssuer = jwt.Emissor,
+        ValidateAudience = true,
+        ValidAudience = jwt.Destinatario,
+        ValidateLifetime = true,
+        ValidateIssuerSigningKey = true,
+        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.Chave))
+    };
+});
 
 builder.Services.AddAuthorization();
 
@@ -73,6 +96,10 @@ builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
 builder.Services.AddCasosDeUso();
+
+builder.Services.Configure<JwtConfiguracao>(builder.Configuration.GetSection("Jwt"));
+builder.Services.AddScoped<TokenService>();
+builder.Services.AddScoped<IAutenticacaoService, AutenticacaoService>();
 
 builder.Services.AddScoped<SeedAdmin>();
 builder.Services.AddScoped<SeedContaCaixa>();
@@ -108,7 +135,6 @@ app.UseHttpsRedirection();
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapGroup("auth").MapIdentityApi<Usuario>();
 app.MapControllers();
 
 

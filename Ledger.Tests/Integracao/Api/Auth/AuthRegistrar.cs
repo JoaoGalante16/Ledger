@@ -24,8 +24,8 @@ public class AuthRegistrar : IAsyncLifetime
     {
         using var client = _app.CreateClient();
 
-        var resposta = await client.PostAsJsonAsync("/auth/register",
-            new { email = "joao@teste.com", password = LedgerWebApplicationFactory.SenhaPadrao },
+        var resposta = await client.PostAsJsonAsync("/auth/registrar",
+            new { email = "joao@teste.com", senha = LedgerWebApplicationFactory.SenhaPadrao },
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, resposta.StatusCode);
@@ -37,10 +37,10 @@ public class AuthRegistrar : IAsyncLifetime
     public async Task NaoRegistraEmailRepetido()
     {
         using var client = _app.CreateClient();
-        var usuario = new { email = "joao@teste.com", password = LedgerWebApplicationFactory.SenhaPadrao };
-        await client.PostAsJsonAsync("/auth/register", usuario, TestContext.Current.CancellationToken);
+        var usuario = new { email = "joao@teste.com", senha = LedgerWebApplicationFactory.SenhaPadrao };
+        await client.PostAsJsonAsync("/auth/registrar", usuario, TestContext.Current.CancellationToken);
 
-        var resposta = await client.PostAsJsonAsync("/auth/register", usuario, TestContext.Current.CancellationToken);
+        var resposta = await client.PostAsJsonAsync("/auth/registrar", usuario, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, resposta.StatusCode);
     }
@@ -50,8 +50,8 @@ public class AuthRegistrar : IAsyncLifetime
     {
         using var client = _app.CreateClient();
 
-        var resposta = await client.PostAsJsonAsync("/auth/register",
-            new { email = "joao@teste.com", password = "123" },
+        var resposta = await client.PostAsJsonAsync("/auth/registrar",
+            new { email = "joao@teste.com", senha = "123" },
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.BadRequest, resposta.StatusCode);
