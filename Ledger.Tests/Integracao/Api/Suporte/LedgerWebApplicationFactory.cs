@@ -1,5 +1,9 @@
+using System.IdentityModel.Tokens.Jwt;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text;
+using Ledger.Application.Dtos.Auth;
 using Ledger.Application.Dtos.Contas;
 using Ledger.Domain.Constantes;
 using Ledger.Domain.Entities;
@@ -9,13 +13,13 @@ using Ledger.Infrastructure.Data;
 using Ledger.Infrastructure.Data.Seeds;
 using Ledger.Infrastructure.Identity;
 using Ledger.Infrastructure.Repositories;
-using Microsoft.AspNetCore.Authentication.BearerToken;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 using Respawn;
 using Testcontainers.PostgreSql;
@@ -28,6 +32,8 @@ public class LedgerWebApplicationFactory : WebApplicationFactory<Program>, IAsyn
     private Respawner _respawner = null!;
     
     public const string SenhaPadrao = "Senha!123";
+    public const string OrigemPermitida = "https://front-do-ledger.teste";
+    public const string ChaveJwt = "chave-usada-somente-nos-testes-de-integracao-do-ledger";
 
     public async ValueTask InitializeAsync()
     {
@@ -48,6 +54,8 @@ public class LedgerWebApplicationFactory : WebApplicationFactory<Program>, IAsyn
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        builder.UseSetting("Jwt:Chave", ChaveJwt);
+        builder.UseSetting("Cors:OrigensPermitidas:0", OrigemPermitida);
         builder.ConfigureServices(services =>
         {
             services.RemoveAll(typeof(DbContextOptions<LedgerContext>));
@@ -143,9 +151,19 @@ public class LedgerWebApplicationFactory : WebApplicationFactory<Program>, IAsyn
         Descricao = "Depósito inicial"
     };
 
+    public static string CriarTokenJwt(string chave, string idUsuario, DateTime expiracao)
+    {
+        var credenciais = new SigningCredentials(
+            new SymmetricSecurityKey(Encoding.UTF8.GetBytes(chave)), SecurityAlgorithms.HmacSha256);
+        var token = new JwtSecurityToken("Ledger.Api", "Ledger.Api",
+            [new Claim(ClaimTypes.NameIdentifier, idUsuario)], expires: expiracao, signingCredentials: credenciais);
+
+        return new JwtSecurityTokenHandler().WriteToken(token);
+    }
+
     private static async Task RegistrarAsync(HttpClient client, string email, string senha)
     {
-        var registro = await client.PostAsJsonAsync("/auth/register", new { email, password = senha },
+        var registro = await client.PostAsJsonAsync("/auth/registrar", new { email, senha },
             TestContext.Current.CancellationToken);
         registro.EnsureSuccessStatusCode();
     }
@@ -153,11 +171,11 @@ public class LedgerWebApplicationFactory : WebApplicationFactory<Program>, IAsyn
     private static async Task LogarAsync(HttpClient client, string email, string senha)
     {
         var cancelamento = TestContext.Current.CancellationToken;
-        var login = await client.PostAsJsonAsync("/auth/login", new { email, password = senha }, cancelamento);
+        var login = await client.PostAsJsonAsync("/auth/login", new { email, senha }, cancelamento);
         login.EnsureSuccessStatusCode();
-        var resposta = await login.Content.ReadFromJsonAsync<AccessTokenResponse>(cancelamento);
+        var resposta = await login.Content.ReadFromJsonAsync<TokenDto>(cancelamento);
 
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", resposta!.AccessToken);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", resposta!.Token);
     }
 
     public override async ValueTask DisposeAsync()

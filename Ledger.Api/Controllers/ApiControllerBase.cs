@@ -14,6 +14,10 @@ public abstract class ApiControllerBase : ControllerBase
             return Problem(detail: detalhe, statusCode: StatusCodes.Status404NotFound);
         if (resultado.HasError<ConflitoError>())
             return Problem(detail: detalhe, statusCode: StatusCodes.Status409Conflict);
+        if (resultado.HasError<NaoAutorizadoError>())
+            return Problem(detail: detalhe, statusCode: StatusCodes.Status401Unauthorized);
+        if (resultado.HasError<ValidacaoError>())
+            return Problem(detail: detalhe, statusCode: StatusCodes.Status400BadRequest);
 
         return Problem();
     }

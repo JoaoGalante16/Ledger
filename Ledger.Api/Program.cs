@@ -1,11 +1,14 @@
 using Ledger.Domain.Repositories;
+using Ledger.Api.Autorizacao;
 using Ledger.Api.Extensions;
 using Ledger.Api.Handlers;
+using Ledger.Application.Interfaces;
 using Ledger.Application.Profiles;
 using Ledger.Infrastructure.Data;
 using Ledger.Infrastructure.Data.Seeds;
 using Ledger.Infrastructure.Identity;
 using Ledger.Infrastructure.Repositories;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.OpenApi.Models;
@@ -14,6 +17,8 @@ using Serilog.Formatting.Compact;
 using System.Security.Claims;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.WebHost.ConfigureKestrel(opcoes => opcoes.AddServerHeader = false);
 
 builder.Host.UseSerilog((context, configuracao) =>
 {
@@ -61,9 +66,31 @@ builder.Services.AddSwaggerGen(options =>
 var connectionString = builder.Configuration.GetConnectionString("LedgerConnection");
 builder.Services.AddDbContext<LedgerContext>(opts => opts.UseLazyLoadingProxies().UseNpgsql(connectionString));
 
-builder.Services.AddIdentityApiEndpoints<Usuario>().AddRoles<IdentityRole>().AddEntityFrameworkStores<LedgerContext>();
+builder.Services.AddIdentityCore<Usuario>()
+    .AddRoles<IdentityRole>()
+    .AddEntityFrameworkStores<LedgerContext>()
+    .AddSignInManager();
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(opcoes =>
+{
+    var jwt = builder.Configuration.GetSection("Jwt").Get<JwtConfiguracao>()!;
+    opcoes.TokenValidationParameters = jwt.CriarParametrosDeValidacao();
+});
+
+builder.Services.AddAuthorization(opcoes =>
+{
+    opcoes.AddPolicy(Politicas.AdministrarLancamentos, politica => politica.RequireRole("Admin"));
+});
+
+builder.Services.AddCors(opcoes =>
+{
+    var origens = builder.Configuration.GetSection("Cors:OrigensPermitidas").Get<string[]>() ?? [];
+
+    opcoes.AddDefaultPolicy(politica => politica
+        .WithOrigins(origens)
+        .AllowAnyMethod()
+        .AllowAnyHeader());
+});
 
 builder.Services.AddAutoMapper(cfg => { }, typeof(ContaProfile).Assembly);
 
@@ -73,6 +100,10 @@ builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
 builder.Services.AddCasosDeUso();
+
+builder.Services.Configure<JwtConfiguracao>(builder.Configuration.GetSection("Jwt"));
+builder.Services.AddScoped<TokenService>();
+builder.Services.AddScoped<IAutenticacaoService, AutenticacaoService>();
 
 builder.Services.AddScoped<SeedAdmin>();
 builder.Services.AddScoped<SeedContaCaixa>();
@@ -102,13 +133,17 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+else
+{
+    app.UseHsts();
+}
 
 app.UseHttpsRedirection();
 
+app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapGroup("auth").MapIdentityApi<Usuario>();
 app.MapControllers();
 
 

@@ -39,6 +39,24 @@ public class ApiControllerBaseTestes
         Assert.Equal("A conta já está encerrada", problema.Detail);
     }
 
+    [Fact]
+    public void NaoAutorizadoViraStatus401()
+    {
+        var problema = Converter(new NaoAutorizadoError("E-mail ou senha inválidos"), out var status);
+
+        Assert.Equal(401, status);
+        Assert.Equal("E-mail ou senha inválidos", problema.Detail);
+    }
+
+    [Fact]
+    public void ValidacaoViraStatus400()
+    {
+        var problema = Converter(new ValidacaoError("A senha é fraca"), out var status);
+
+        Assert.Equal(400, status);
+        Assert.Equal("A senha é fraca", problema.Detail);
+    }
+
     // ---- Erro desconhecido ----
 
     [Fact]

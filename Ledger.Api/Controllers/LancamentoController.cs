@@ -1,3 +1,4 @@
+using Ledger.Api.Autorizacao;
 using Ledger.Api.Extensions;
 using Ledger.Application.Dtos.Lancamentos;
 using Ledger.Application.Dtos.Paginacao;
@@ -7,11 +8,11 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ledger.Api.Controllers;
 
+[Authorize]
 [ApiController]
 [Route("[controller]")]
 public class LancamentoController : ApiControllerBase
 {
-    [Authorize]
     [HttpPost]
     public async Task<IActionResult> CriaLancamento([FromBody] CreateLancamentoDto dto, [FromServices] Transferir transferir)
     {
@@ -20,7 +21,6 @@ public class LancamentoController : ApiControllerBase
         return Ok(resultado.Value);
     }
 
-    [Authorize]
     [HttpGet]
     public async Task<IActionResult> ListarLancamentos([FromQuery] ParametrosPaginacaoDto paginacao, [FromServices] ListarLancamentos listarLancamentos)
     {
@@ -28,7 +28,6 @@ public class LancamentoController : ApiControllerBase
         return Ok(lancamentos);
     }
 
-    [Authorize]
     [HttpGet("{id}")]
     public async Task<IActionResult> BuscarLancamentoPorId(int id, [FromServices] BuscarLancamento buscarLancamento)
     {
@@ -37,7 +36,7 @@ public class LancamentoController : ApiControllerBase
         return Ok(resultado.Value);
     }
 
-    [Authorize(Roles = "Admin")]
+    [Authorize(Policy = Politicas.AdministrarLancamentos)]
     [HttpGet("transacao/{id}")]
     public async Task<IActionResult> BuscarParDeLancamentoPorIdTransacao(int id, [FromServices] BuscarParDaTransacao buscarParDaTransacao)
     {
@@ -46,7 +45,7 @@ public class LancamentoController : ApiControllerBase
         return Ok(resultado.Value);
     }
 
-    [Authorize(Roles = "Admin")]
+    [Authorize(Policy = Politicas.AdministrarLancamentos)]
     [HttpPost("correcao")]
     public async Task<IActionResult> CriarLancamentoDeCorrecao([FromBody] CreateLancamentoCorrecaoDto dto, [FromServices] CorrigirLancamento corrigirLancamento)
     {
@@ -55,7 +54,6 @@ public class LancamentoController : ApiControllerBase
         return Ok(resultado.Value);
     }
 
-    [Authorize]
     [HttpPost("deposito")]
     public async Task<IActionResult> Depositar([FromBody] CreateLancamentoDepositoOuSaque dto, [FromServices] Depositar depositar)
     {
@@ -64,7 +62,6 @@ public class LancamentoController : ApiControllerBase
         return Ok(resultado.Value);
     }
 
-    [Authorize]
     [HttpPost("saque")]
     public async Task<IActionResult> Sacar([FromBody] CreateLancamentoDepositoOuSaque dto, [FromServices] Sacar sacar)
     {
