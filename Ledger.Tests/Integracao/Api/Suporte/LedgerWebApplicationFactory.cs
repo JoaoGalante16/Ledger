@@ -32,6 +32,7 @@ public class LedgerWebApplicationFactory : WebApplicationFactory<Program>, IAsyn
     private Respawner _respawner = null!;
     
     public const string SenhaPadrao = "Senha!123";
+    public const string OrigemPermitida = "https://front-do-ledger.teste";
     public const string ChaveJwt = "chave-usada-somente-nos-testes-de-integracao-do-ledger";
 
     public async ValueTask InitializeAsync()
@@ -54,6 +55,7 @@ public class LedgerWebApplicationFactory : WebApplicationFactory<Program>, IAsyn
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("Jwt:Chave", ChaveJwt);
+        builder.UseSetting("Cors:OrigensPermitidas:0", OrigemPermitida);
         builder.ConfigureServices(services =>
         {
             services.RemoveAll(typeof(DbContextOptions<LedgerContext>));

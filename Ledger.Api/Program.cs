@@ -18,6 +18,8 @@ using System.Security.Claims;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.WebHost.ConfigureKestrel(opcoes => opcoes.AddServerHeader = false);
+
 builder.Host.UseSerilog((context, configuracao) =>
 {
     configuracao
@@ -80,6 +82,16 @@ builder.Services.AddAuthorization(opcoes =>
     opcoes.AddPolicy(Politicas.AdministrarLancamentos, politica => politica.RequireRole("Admin"));
 });
 
+builder.Services.AddCors(opcoes =>
+{
+    var origens = builder.Configuration.GetSection("Cors:OrigensPermitidas").Get<string[]>() ?? [];
+
+    opcoes.AddDefaultPolicy(politica => politica
+        .WithOrigins(origens)
+        .AllowAnyMethod()
+        .AllowAnyHeader());
+});
+
 builder.Services.AddAutoMapper(cfg => { }, typeof(ContaProfile).Assembly);
 
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
@@ -121,9 +133,14 @@ if (app.Environment.IsDevelopment())
     app.UseSwagger();
     app.UseSwaggerUI();
 }
+else
+{
+    app.UseHsts();
+}
 
 app.UseHttpsRedirection();
 
+app.UseCors();
 app.UseAuthentication();
 app.UseAuthorization();
 
