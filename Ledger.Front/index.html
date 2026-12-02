@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+    <meta charset="utf-8">
+    <title>Ledger</title>
+    <link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<h1>Ledger</h1>
+
+<section id="tela-login">
+    <h2>Entrar</h2>
+    <form id="form-login">
+        <input id="email" type="email" placeholder="E-mail" required>
+        <input id="senha" type="password" placeholder="Senha" required>
+        <button type="submit">Entrar</button>
+    </form>
+    <p id="mensagem"></p>
+</section>
+
+<section id="tela-contas" hidden>
+    <h2>Minhas contas</h2>
+    <button id="botao-ir-deposito" type="button">Depositar</button>
+    <button id="botao-ir-saque" type="button">Sacar</button>
+    <button id="botao-ir-transferencia" type="button">Transferir</button>
+    <ul id="lista-contas"></ul>
+
+    <h3>Nova conta</h3>
+    <form id="form-conta">
+        <input id="conta-nome" placeholder="Nome da conta" required>
+        <input id="conta-cpf" placeholder="CPF (só números)" required>
+        <button type="submit">Criar conta</button>
+    </form>
+    <p id="mensagem-conta"></p>
+</section>
+
+<section id="tela-deposito" hidden>
+    <h2>Depositar</h2>
+    <button id="deposito-para-contas">Voltar</button>
+    <form id="form-deposito">
+        <input id ="conta-numero" type="number" placeholder="Número da conta" required>
+        <input id="valor-deposito" type="number" step="0.01" placeholder="100.00" required>
+        <button type="submit">Depositar</button>
+    </form>
+    <p id="mensagem-deposito"></p>
+</section>
+
+<section id="tela-saque" hidden>
+    <h2>Sacar</h2>
+    <button id="saque-para-contas" type="button">Voltar</button>
+    <form id="form-saque">
+        <input id="saque-numero" type="number" placeholder="Número da conta" required>
+        <input id="saque-valor" type="number" step="0.01" placeholder="100.00" required>
+        <button type="submit">Sacar</button>
+    </form>
+    <p id="mensagem-saque"></p>
+</section>
+
+<section id="tela-transferencia" hidden>
+    <h2>Transferir</h2>
+    <button id="transferencia-para-contas" type="button">Voltar</button>
+    <form id="form-transferencia">
+        <input id="transferencia-origem" type="number" placeholder="Conta de origem" required>
+        <input id="transferencia-destino" type="number" placeholder="Conta de destino" required>
+        <input id="transferencia-valor" type="number" step="0.01" placeholder="100.00" required>
+        <input id="transferencia-descricao" placeholder="Descrição (opcional)">
+        <button type="submit">Transferir</button>
+    </form>
+    <p id="mensagem-transferencia"></p>
+</section>
+
+<script src="app.js"></script>
+</body>
+</html>
