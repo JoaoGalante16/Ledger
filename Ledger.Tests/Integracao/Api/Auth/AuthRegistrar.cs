@@ -58,4 +58,19 @@ public class AuthRegistrar : IAsyncLifetime
         await using var contexto = _app.CriarContexto();
         Assert.False(await contexto.Users.AnyAsync(u => u.Email == "joao@teste.com", TestContext.Current.CancellationToken));
     }
+
+    [Fact]
+    public async Task NaoRegistraSenhaComMenosDeOitoCaracteres()
+    {
+        using var client = _app.CreateClient();
+
+        // Tem maiúscula, minúscula, número e símbolo, só falta tamanho
+        var resposta = await client.PostAsJsonAsync("/auth/registrar",
+            new { email = "joao@teste.com", senha = "Senh!12" },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, resposta.StatusCode);
+        await using var contexto = _app.CriarContexto();
+        Assert.False(await contexto.Users.AnyAsync(u => u.Email == "joao@teste.com", TestContext.Current.CancellationToken));
+    }
 }

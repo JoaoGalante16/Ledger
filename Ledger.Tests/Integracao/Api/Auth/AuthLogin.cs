@@ -76,6 +76,19 @@ public class AuthLogin : IAsyncLifetime
     }
 
     [Fact]
+    public async Task LoginComSenhaGiganteDevolve400()
+    {
+        using var client = await ClienteComUsuarioRegistradoAsync();
+
+        // Barrada na validação do DTO, antes de o Identity calcular o hash
+        var resposta = await client.PostAsJsonAsync("/auth/login",
+            new { email = "joao@teste.com", senha = new string('a', 101) },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.BadRequest, resposta.StatusCode);
+    }
+
+    [Fact]
     public async Task LoginDeUsuarioInexistenteDevolve401()
     {
         using var client = _app.CreateClient();
