@@ -1,3 +1,6 @@
+// ===== Configuração e estado =====
+
+
 const API = "https://localhost:7251";
 
 let token = null;
@@ -6,6 +9,9 @@ let refreshToken = null;
 const formLogin = document.getElementById("form-login");
 const mensagem = document.getElementById("mensagem");
 
+// ===== Funções de apoio =====
+
+// Troca o token vencido por um novo usando o refresh token
 async function renovarTokenAsync() {
     const resposta = await fetch(`${API}/auth/renovar`, {
         method: "POST",
@@ -22,6 +28,7 @@ async function renovarTokenAsync() {
     return true;
 }
 
+// Chama a API com o token; se vier 401, renova e tenta de novo uma vez
 async function chamarApiAsync(caminho, opcoes = {}) {
     const enviar = () => fetch(`${API}${caminho}`, {
         ...opcoes,
@@ -39,6 +46,7 @@ async function chamarApiAsync(caminho, opcoes = {}) {
     return resposta;
 }
 
+// Apaga os tokens e mostra só a tela de login
 function voltarParaLogin() {
     token = null;
     refreshToken = null;
@@ -50,6 +58,7 @@ function voltarParaLogin() {
     mensagem.textContent = "Sua sessão expirou, entre novamente";
 }
 
+// Busca as contas do usuário e monta a lista na tela
 async function carregarContas() {
     const resposta = await chamarApiAsync("/Conta");
 
@@ -64,6 +73,9 @@ async function carregarContas() {
     }
 }
 
+// ===== Tela: login =====
+
+// Envia e-mail e senha e guarda os tokens recebidos
 formLogin.addEventListener("submit", async (evento) => {
     evento.preventDefault();
 
@@ -96,6 +108,9 @@ formLogin.addEventListener("submit", async (evento) => {
     await carregarContas();
 });
 
+// ===== Tela: contas =====
+
+// Cria uma conta nova e atualiza a lista
 document.getElementById("form-conta").addEventListener("submit", async (evento) => {
     evento.preventDefault();
 
@@ -125,16 +140,21 @@ document.getElementById("form-conta").addEventListener("submit", async (evento) 
     await carregarContas();
 });
 
+// ===== Tela: depósito =====
+
+// Abre a tela de depósito
 document.getElementById("botao-ir-deposito").addEventListener("click", () => {
     document.getElementById("tela-contas").hidden = true;
     document.getElementById("tela-deposito").hidden = false;
 });
 
+// Volta para a tela de contas
 document.getElementById("deposito-para-contas").addEventListener("click", () => {
     document.getElementById("tela-contas").hidden = false;
     document.getElementById("tela-deposito").hidden = true;
 });
 
+// Envia o depósito para a API
 document.getElementById("form-deposito").addEventListener("submit", async (evento) => {
     evento.preventDefault();
     
@@ -167,16 +187,21 @@ document.getElementById("form-deposito").addEventListener("submit", async (event
     document.getElementById("tela-contas").hidden = false;
 });
 
+// ===== Tela: saque =====
+
+// Abre a tela de saque
 document.getElementById("botao-ir-saque").addEventListener("click", () => {
     document.getElementById("tela-contas").hidden = true;
     document.getElementById("tela-saque").hidden = false;
 });
 
+// Volta para a tela de contas
 document.getElementById("saque-para-contas").addEventListener("click", () => {
     document.getElementById("tela-contas").hidden = false;
     document.getElementById("tela-saque").hidden = true;
 });
 
+// Envia o saque para a API
 document.getElementById("form-saque").addEventListener("submit", async (evento) => {
     evento.preventDefault();
 
@@ -209,16 +234,21 @@ document.getElementById("form-saque").addEventListener("submit", async (evento) 
     document.getElementById("tela-contas").hidden = false;
 });
 
+// ===== Tela: transferência =====
+
+// Abre a tela de transferência
 document.getElementById("botao-ir-transferencia").addEventListener("click", () => {
     document.getElementById("tela-contas").hidden = true;
     document.getElementById("tela-transferencia").hidden = false;
 });
 
+// Volta para a tela de contas
 document.getElementById("transferencia-para-contas").addEventListener("click", () => {
     document.getElementById("tela-contas").hidden = false;
     document.getElementById("tela-transferencia").hidden = true;
 });
 
+// Envia a transferência para a API
 document.getElementById("form-transferencia").addEventListener("submit", async (evento) => {
     evento.preventDefault();
 

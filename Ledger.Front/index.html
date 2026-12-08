@@ -2,12 +2,16 @@
 <html lang="pt-BR">
 <head>
     <meta charset="utf-8">
+    <!-- CSP: default-src = de onde a página carrega arquivos (script, CSS, imagem)
+         connect-src = com quem o JS pode conversar via fetch (a API)-->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://localhost:7251; object-src 'none'; base-uri 'self'">
     <title>Ledger</title>
     <link rel="stylesheet" href="estilo.css">
 </head>
 <body>
 <h1>Ledger</h1>
 
+<!-- Tela de login -->
 <section id="tela-login">
     <h2>Entrar</h2>
     <form id="form-login">
@@ -18,6 +22,7 @@
     <p id="mensagem"></p>
 </section>
 
+<!-- Tela de contas: lista, botões das operações e criar conta -->
 <section id="tela-contas" hidden>
     <h2>Minhas contas</h2>
     <button id="botao-ir-deposito" type="button">Depositar</button>
@@ -34,6 +39,7 @@
     <p id="mensagem-conta"></p>
 </section>
 
+<!-- Tela de depósito -->
 <section id="tela-deposito" hidden>
     <h2>Depositar</h2>
     <button id="deposito-para-contas">Voltar</button>
@@ -45,6 +51,7 @@
     <p id="mensagem-deposito"></p>
 </section>
 
+<!-- Tela de saque -->
 <section id="tela-saque" hidden>
     <h2>Sacar</h2>
     <button id="saque-para-contas" type="button">Voltar</button>
@@ -56,6 +63,7 @@
     <p id="mensagem-saque"></p>
 </section>
 
+<!-- Tela de transferência -->
 <section id="tela-transferencia" hidden>
     <h2>Transferir</h2>
     <button id="transferencia-para-contas" type="button">Voltar</button>
