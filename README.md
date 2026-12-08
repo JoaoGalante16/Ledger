@@ -1,24 +1,57 @@
 # Ledger
 
-API REST de livro-razão (ledger) em .NET 10 com PostgreSQL. Contas, transferências, depósitos e saques em partidas dobradas, com o saldo protegido contra operações simultâneas na mesma conta.
+![.NET 10](https://img.shields.io/badge/.NET-10-512BD4?logo=dotnet&logoColor=white)
+![C#](https://img.shields.io/badge/C%23-239120?logo=csharp&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
+![JWT](https://img.shields.io/badge/Auth-JWT-000000?logo=jsonwebtokens&logoColor=white)
+![xUnit](https://img.shields.io/badge/Testes-xUnit%20%2B%20Testcontainers-5C2D91)
+
+API REST de livro-razão (ledger) em .NET 10 com PostgreSQL. Contas, transferências, depósitos e saques em **partidas dobradas**, com o saldo protegido contra operações simultâneas na mesma conta. Acompanha um front simples em HTML e JavaScript.
 
 ## Destaques
 
+- **Concorrência testada**: 10 saques simultâneos numa conta com saldo para um só, e só um é aprovado (lock pessimista com `SELECT ... FOR UPDATE`, sempre na mesma ordem para não dar deadlock).
 - **Partidas dobradas e histórico imutável**: toda operação grava um par débito/crédito; lançamento nunca é editado nem apagado, erro se corrige com estorno.
-- **Concorrência testada**: 10 saques simultâneos numa conta com saldo para um só, e só um é aprovado (lock pessimista com `SELECT ... FOR UPDATE`).
 - **Clean Architecture + DDD**: o domínio não depende de EF Core nem de ASP.NET, e a `Conta` é um agregado que protege as próprias regras.
-- **Autenticação com JWT e refresh token**: o refresh token vale uma vez, fica no banco só como hash, e a conta é bloqueada depois de cinco senhas erradas.
-- **243 testes**, incluindo integração com PostgreSQL de verdade via Testcontainers.
+- **Segurança em camadas**: JWT com refresh token de uso único, bloqueio por senhas erradas, headers de segurança, CSP no front e limite de tamanho nos campos ([detalhes](#segurança)).
+- **246 testes**, incluindo integração com PostgreSQL de verdade via Testcontainers.
 - **Erros em `ProblemDetails`** e **log estruturado** com Serilog, sem dados pessoais.
 
-## Funcionalidades
+## Arquitetura
 
-- Contas por usuário: criar, listar, buscar, renomear, encerrar e excluir (só sem lançamentos)
-- Transferência entre contas, depósito e saque
-- Correção de transferências por estorno
-- Listagens paginadas
-- Cadastro, login com JWT e renovação por refresh token; perfil `Admin` com políticas de autorização
-- Documentação interativa com Swagger
+```mermaid
+flowchart LR
+    Front["Ledger.Front<br/>HTML + JS"] -->|HTTPS + JWT| Api["Ledger.Api<br/>controllers, auth, erros"]
+    Api --> App["Ledger.Application<br/>casos de uso, DTOs"]
+    App --> Domain["Ledger.Domain<br/>Conta, Lancamento, regras"]
+    Infra["Ledger.Infrastructure<br/>EF Core, Identity, JWT"] --> App
+    Infra --> Domain
+    Infra --> DB[(PostgreSQL)]
+    Api -.registra.-> Infra
+```
+
+As dependências apontam para dentro: o `Domain` não conhece ninguém, e a `Infrastructure` implementa as interfaces que o `Domain` e a `Application` definem.
+
+### Como uma transferência acontece
+
+```mermaid
+sequenceDiagram
+    participant C as Cliente
+    participant A as API
+    participant T as Transferir
+    participant DB as PostgreSQL
+
+    C->>A: POST /Lancamento (Bearer JWT)
+    A->>A: valida o DTO (400 se inválido)
+    A->>T: ExecutarAsync
+    T->>DB: BEGIN
+    T->>DB: SELECT ... FOR UPDATE nas duas contas, em ordem de número
+    Note over DB: outra operação nessas contas espera aqui
+    T->>T: conta.Debitar / conta.Creditar (regras de saldo)
+    T->>DB: grava os 2 lançamentos e os saldos novos
+    T->>DB: COMMIT (libera as contas)
+    A-->>C: 200 com o par de lançamentos
+```
 
 ## Decisões técnicas
 
@@ -34,55 +67,89 @@ API REST de livro-razão (ledger) em .NET 10 com PostgreSQL. Contas, transferên
 | **Refresh token opaco com rotação**, guardado como hash no usuário | Renova o acesso sem pedir a senha e pode ser revogado; um vazamento do banco não entrega tokens prontos | Um refresh token por usuário: um novo login derruba a renovação do anterior. Para vários aparelhos, seria uma tabela |
 | **Política de autorização** (`AdministrarLancamentos`) no lugar da role direto no endpoint | A regra fica num lugar só e o nome diz o que a pessoa pode fazer | Mais um ponto de configuração |
 | **`404` para conta de outro usuário** | Não revela que a conta existe | — |
+| **Token em memória no front** (variável JavaScript, sem `localStorage`) | O token não fica salvo no navegador depois que a aba fecha | Recarregar a página pede login de novo |
 
-## Arquitetura
+## Segurança
 
-Quatro projetos, com as dependências apontando para dentro:
+| Ameaça | Defesa | Onde |
+| --- | --- | --- |
+| Força bruta na senha | Bloqueio de 5 minutos depois de 5 senhas erradas, com a mesma mensagem para e-mail ou senha inválidos | `AutenticacaoExtensions`, `AutenticacaoService` |
+| Senha fraca | Mínimo de 8 caracteres, com maiúscula, minúscula, número e símbolo | `IdentityOptions` |
+| Token roubado | JWT de 30 minutos; refresh token de uso único, por 120 minutos, guardado só como hash SHA-256 | `TokenService` |
+| Acesso a dados de outro usuário | Cada conta pertence a um usuário; conta de outro responde `404`. Operações de administração exigem a política `AdministrarLancamentos` | Casos de uso, `Politicas` |
+| SQL injection | Consultas em LINQ e o único SQL manual (`FOR UPDATE`) com `ExecuteSqlAsync` interpolado, que vira parâmetro | `ContaRepository` |
+| Requisições gigantes | Tamanho máximo em todos os campos de texto; uma senha de 1 MB é barrada com `400` antes de o Identity calcular o hash | DTOs |
+| XSS no front | Dados da API entram na tela com `textContent`, nunca `innerHTML`; a Content-Security-Policy bloqueia script inline e só deixa o JavaScript falar com a própria origem e com a API | `app.js`, `index.html` |
+| Clickjacking, MIME sniffing, vazamento de URL | `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` em todas as respostas, inclusive `401` e `500` | `HeadersDeSegurancaExtensions` |
+| Tráfego sem criptografia | Redirecionamento para HTTPS e HSTS fora de Development; o header `Server` não é enviado | `Program.cs` |
+| Outro site chamando a API pelo navegador | CORS liberado só para as origens configuradas | `CorsExtensions` |
+| Vazamento de segredos e dados pessoais | Chave do JWT e connection string no user-secrets; CPF, nome, e-mail, senha e token nunca vão para o log | `appsettings`, Serilog |
 
-| Projeto | Responsabilidade |
-| --- | --- |
-| `Ledger.Domain` | Entidades (`Conta`, `Lancamento`), value objects (`Cpf`, `Valor`), exceções de domínio e interfaces dos repositórios |
-| `Ledger.Application` | Casos de uso, DTOs, interface de autenticação, profiles do AutoMapper e validação de entrada |
-| `Ledger.Infrastructure` | EF Core (`LedgerContext`, migrations), repositórios, Unit of Work, Identity, geração do JWT e seeds |
-| `Ledger.Api` | Controllers, tratamento global de exceções, políticas, CORS, Serilog, Swagger e configuração |
+A CSP foi testada à mão: com `innerHTML` no lugar de `textContent`, uma conta chamada `<img src=x onerror=...>` executa o código sem a CSP e é bloqueada com ela.
 
+## Testes
+
+| Nível | Pasta | Testes | O que cobre |
+| --- | --- | --- | --- |
+| Unidade | `Unitarios/` | 157 | Agregado `Conta`, value objects, casos de uso (Unit of Work mockado), geração do JWT, validação dos DTOs, tradução de erros e conteúdo dos logs |
+| Integração com o banco | `Integracao/BancoDeDados/` | 30 | Repositórios contra PostgreSQL: gravação, busca, paginação, bloqueio das contas, chaves estrangeiras e a sequence `TransacaoIdSeq` |
+| Integração da API | `Integracao/Api/` | 59 | Endpoints por HTTP com token: autenticação, bloqueio, renovação, CORS, headers de segurança, status, `ProblemDetails`, validação, permissões, isolamento entre usuários e concorrência |
+
+Os testes de concorrência disparam requisições simultâneas e conferem o banco no fim:
+- 10 saques simultâneos com saldo para um só: só um é aprovado, e o saldo bate com a soma dos lançamentos.
+- Transferências cruzadas entre duas contas ao mesmo tempo: todas aprovadas, com os saldos corretos.
+- Depósito e encerramento ao mesmo tempo: nenhuma conta termina encerrada com saldo.
+
+Os testes de integração sobem um PostgreSQL em container com o Testcontainers (não usam o banco de desenvolvimento), limpam os dados com o Respawn antes de cada teste e, no caso da API, sobem a aplicação em memória com a `WebApplicationFactory`.
+
+```bash
+dotnet test
 ```
-Ledger.Domain/
-├── Entities/           # Conta (agregado) e Lancamento
-├── ValueObjects/       # Cpf e Valor
-├── Exceptions/         # exceções de regra de negócio
-├── Enums/              # TipoOperacao
-├── Constantes/         # dados da conta Caixa
-└── Repositories/       # interfaces dos repositórios e do Unit of Work
 
-Ledger.Application/
-├── UseCases/           # uma classe por operação (Contas e Lancamentos)
-├── Dtos/               # entrada e saída da API, incluindo a paginação
-├── Profiles/           # mapeamentos do AutoMapper
-├── Errors/             # erros tipados do FluentResults
-├── Extensions/         # regra de acesso (dono da conta ou Admin)
-├── Interfaces/         # IAutenticacaoService, implementada na Infrastructure
-└── Validation/         # atributos de validação (CPF, duas casas decimais)
+Precisa do **Docker em execução**. O `global.json` configura o `dotnet test` para o Microsoft Testing Platform, usado pelo xUnit v3.
 
-Ledger.Infrastructure/
-├── Data/               # LedgerContext e seeds (role Admin e conta Caixa)
-├── Repositories/       # repositórios e Unit of Work
-├── Identity/           # usuário, cadastro e login, JWT e refresh token
-└── Migrations/         # migrations do EF Core
+## Como rodar
 
-Ledger.Api/
-├── Autorizacao/        # nomes das políticas
-├── Controllers/        # AuthController, ContaController e LancamentoController
-├── Handlers/           # tratamento global de exceções
-├── Extensions/         # usuário logado e registro dos casos de uso
-└── Program.cs          # configuração, Identity, JWT, CORS, Serilog e Swagger
+**Pré-requisitos:** [.NET 10 SDK](https://dotnet.microsoft.com/download), PostgreSQL e a ferramenta do EF Core (`dotnet tool install --global dotnet-ef`).
 
-Ledger.Tests/
-├── Unitarios/          # domínio, casos de uso, validação e API, sem banco
-└── Integracao/
-    ├── BancoDeDados/   # repositórios contra PostgreSQL em container
-    └── Api/            # endpoints por HTTP, incluindo concorrência
+**1. Configuração.** Os dados sensíveis ficam no [user-secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets) do `Ledger.Api`. Na raiz do repositório:
+
+```bash
+dotnet user-secrets set "ConnectionStrings:LedgerConnection" "Host=localhost;Port=5432;Database=ledger;Username=SEU_USUARIO;Password=SUA_SENHA" --project Ledger.Api
+dotnet user-secrets set "AdminEmail" "seu-email@exemplo.com" --project Ledger.Api
+dotnet user-secrets set "Jwt:Chave" "$(openssl rand -base64 64 | tr -d '\n')" --project Ledger.Api
 ```
+
+`Jwt:Chave` assina os tokens (no mínimo 32 bytes) e nunca vai para o repositório. Emissor, destinatário e validades ficam na seção `Jwt` do `appsettings.json`, e as origens liberadas no CORS, em `Cors:OrigensPermitidas` do `appsettings.Development.json`. `AdminEmail` é o usuário promovido a `Admin` na inicialização (ele precisa já estar registrado). O user-secrets só é lido em Development; nos outros ambientes, use variáveis de ambiente (por exemplo, `ConnectionStrings__LedgerConnection`).
+
+**2. Banco de dados:**
+
+```bash
+dotnet ef database update --project Ledger.Infrastructure --startup-project Ledger.Api
+```
+
+**3. API:**
+
+```bash
+dotnet dev-certs https --trust
+dotnet run --project Ledger.Api --launch-profile https
+```
+
+A API sobe em `https://localhost:7251` e o Swagger fica em `https://localhost:7251/swagger`. Na inicialização, os seeds criam a role `Admin` e a conta Caixa.
+
+**4. Front.** Sirva a pasta `Ledger.Front` numa das origens liberadas no CORS, por exemplo:
+
+```bash
+cd Ledger.Front && python3 -m http.server 5500 --bind 127.0.0.1
+```
+
+E abra `http://127.0.0.1:5500`. Pelo Rider, abrir o `index.html` no navegador também funciona (`localhost:63342`). O front faz login, criação de contas, depósito, saque e transferência, e renova o token sozinho quando ele vence.
+
+**5. Primeiro uso pelo Swagger:**
+1. `POST /auth/registrar` e depois `POST /auth/login`, os dois com `email` e `senha`; copie o `token`.
+2. Clique em **Authorize** e cole o token (sem o prefixo `Bearer`). No Postman, use `Authorization: Bearer <token>`.
+3. Crie uma conta (`POST /Conta`) e faça um depósito (`POST /Lancamento/deposito`).
+4. Para virar `Admin`, registre o e-mail do `AdminEmail`, reinicie a API e faça login de novo.
 
 ## Tecnologias
 
@@ -90,9 +157,11 @@ Ledger.Tests/
 - ASP.NET Core Identity (usuários, senhas e roles) com JWT (`JwtBearer`)
 - Repository + Unit of Work, AutoMapper, FluentResults
 - `IExceptionHandler` + `ProblemDetails`, Serilog, Swagger UI (Swashbuckle)
+- Front em HTML, CSS e JavaScript puro (`fetch`)
 - Testes: xUnit v3, Moq, Bogus, Testcontainers (PostgreSQL), Respawn e `WebApplicationFactory`
 
-## Endpoints
+<details>
+<summary><strong>Endpoints</strong></summary>
 
 Todos os endpoints de `Conta` e `Lancamento` exigem `Authorization: Bearer <token>`.
 
@@ -133,14 +202,19 @@ As listagens aceitam `pagina` (padrão `1`) e `tamanhoPagina` (padrão `20`, má
 { "itens": [ ... ], "pagina": 1, "tamanhoPagina": 20, "totalItens": 3, "totalPaginas": 1 }
 ```
 
-## Regras de negócio e validação
+</details>
+
+<details>
+<summary><strong>Regras de negócio e validação</strong></summary>
 
 Validação de entrada (`400` com `ValidationProblemDetails`):
 
 | Campo | Regra |
 | --- | --- |
 | `nome` da conta | Obrigatório, até 250 caracteres |
-| `email` / `senha` | Obrigatórios; `email` em formato válido. No cadastro, a senha segue as regras do Identity (mínimo de 6 caracteres, com maiúscula, minúscula, número e símbolo) |
+| `email` | Obrigatório, formato válido, até 256 caracteres |
+| `senha` | Obrigatória, até 100 caracteres. No cadastro, no mínimo 8 caracteres, com maiúscula, minúscula, número e símbolo |
+| `token` / `refreshToken` | Obrigatórios, até 2000 e 100 caracteres |
 | `cpf` | 11 dígitos, sem pontuação, com dígitos verificadores válidos |
 | `valor` | Maior que zero, no máximo duas casas decimais |
 | `numeroContaOrigem` / `numeroContaDestino` | Maiores que zero e diferentes entre si |
@@ -154,10 +228,11 @@ Regras de negócio:
 - A conta Caixa não pode ser movimentada diretamente, renomeada, encerrada nem excluída.
 - Depósito e saque não aceitam correção.
 - As datas do lançamento são definidas pelo servidor, não pelo cliente.
-- Cinco senhas erradas seguidas bloqueiam a conta por 5 minutos, e o login responde a mesma mensagem para e-mail ou senha inválidos.
-- Cada refresh token vale uma única vez, por 120 minutos.
 
-## Respostas de erro
+</details>
+
+<details>
+<summary><strong>Respostas de erro</strong></summary>
 
 Todas no formato `ProblemDetails` (RFC 7807):
 
@@ -169,65 +244,70 @@ Todas no formato `ProblemDetails` (RFC 7807):
 | `409` | Conflito com o estado atual: conta encerrada, encerramento com saldo, exclusão de conta com lançamentos, operação na Caixa, correção de depósito ou saque, autenticação simultânea do mesmo usuário |
 | `500` | Erro inesperado; o detalhe fica só no log |
 
-## Logs
+</details>
+
+<details>
+<summary><strong>Logs</strong></summary>
 
 - Uma linha por requisição (método, rota, status, tempo e id do usuário).
 - Logs de negócio nas operações que movimentam dinheiro ou mudam a conta, com campos estruturados (`IdTransacao`, `Valor`, `NumeroConta`).
 - Nunca são logados CPF, nome, e-mail, senha ou token; um teste confere a criação de conta.
 - Em Development sai em texto, com o SQL do EF Core; nos outros ambientes sai em JSON, sem o SQL.
 
-## Testes
+</details>
 
-| Nível | Pasta | Testes | O que cobre |
-| --- | --- | --- | --- |
-| Unidade | `Unitarios/` | 157 | Agregado `Conta`, value objects, casos de uso (Unit of Work mockado), geração do JWT, validação dos DTOs, tradução de erros e conteúdo dos logs |
-| Integração com o banco | `Integracao/BancoDeDados/` | 30 | Repositórios contra PostgreSQL: gravação, busca, paginação, bloqueio das contas, chaves estrangeiras e a sequence `TransacaoIdSeq` |
-| Integração da API | `Integracao/Api/` | 56 | Endpoints por HTTP com token: autenticação e renovação, CORS, status, `ProblemDetails`, validação, permissões, isolamento entre usuários e concorrência |
+<details>
+<summary><strong>Estrutura de pastas</strong></summary>
 
-Os testes de concorrência disparam requisições simultâneas e conferem o banco no fim:
-- 10 saques simultâneos com saldo para um só: só um é aprovado, e o saldo bate com a soma dos lançamentos.
-- Transferências cruzadas entre duas contas ao mesmo tempo: todas aprovadas, com os saldos corretos.
-- Depósito e encerramento ao mesmo tempo: nenhuma conta termina encerrada com saldo.
+| Projeto | Responsabilidade |
+| --- | --- |
+| `Ledger.Domain` | Entidades (`Conta`, `Lancamento`), value objects (`Cpf`, `Valor`), exceções de domínio e interfaces dos repositórios |
+| `Ledger.Application` | Casos de uso, DTOs, interface de autenticação, profiles do AutoMapper e validação de entrada |
+| `Ledger.Infrastructure` | EF Core (`LedgerContext`, migrations), repositórios, Unit of Work, Identity, geração do JWT e seeds |
+| `Ledger.Api` | Controllers, tratamento global de exceções, políticas, CORS, headers de segurança, Serilog, Swagger e configuração |
+| `Ledger.Front` | Tela única em HTML e JavaScript que consome a API |
 
-Os testes de integração sobem um PostgreSQL em container com o Testcontainers (não usam o banco de desenvolvimento), limpam os dados com o Respawn antes de cada teste e, no caso da API, sobem a aplicação em memória com a `WebApplicationFactory`.
+```
+Ledger.Domain/
+├── Entities/           # Conta (agregado) e Lancamento
+├── ValueObjects/       # Cpf e Valor
+├── Exceptions/         # exceções de regra de negócio
+├── Enums/              # TipoOperacao
+├── Constantes/         # dados da conta Caixa
+└── Repositories/       # interfaces dos repositórios e do Unit of Work
 
-```bash
-dotnet test
+Ledger.Application/
+├── UseCases/           # uma classe por operação (Contas e Lancamentos)
+├── Dtos/               # entrada e saída da API, incluindo a paginação
+├── Profiles/           # mapeamentos do AutoMapper
+├── Errors/             # erros tipados do FluentResults
+├── Extensions/         # regra de acesso (dono da conta ou Admin)
+├── Interfaces/         # IAutenticacaoService, implementada na Infrastructure
+└── Validation/         # atributos de validação (CPF, duas casas decimais)
+
+Ledger.Infrastructure/
+├── Data/               # LedgerContext e seeds (role Admin e conta Caixa)
+├── Repositories/       # repositórios e Unit of Work
+├── Identity/           # usuário, cadastro e login, JWT e refresh token
+└── Migrations/         # migrations do EF Core
+
+Ledger.Api/
+├── Autorizacao/        # nomes das políticas
+├── Controllers/        # AuthController, ContaController e LancamentoController
+├── Handlers/           # tratamento global de exceções
+├── Extensions/         # usuário logado e registro de banco, autenticação, CORS, Swagger, casos de uso, seeds e headers
+└── Program.cs          # monta a aplicação chamando as extensions
+
+Ledger.Front/
+├── index.html          # telas de login, contas e operações, com a CSP
+├── app.js              # chamadas à API e renovação do token
+└── estilo.css
+
+Ledger.Tests/
+├── Unitarios/          # domínio, casos de uso, validação e API, sem banco
+└── Integracao/
+    ├── BancoDeDados/   # repositórios contra PostgreSQL em container
+    └── Api/            # endpoints por HTTP, incluindo concorrência
 ```
 
-Precisa do **Docker em execução**. O `global.json` configura o `dotnet test` para o Microsoft Testing Platform, usado pelo xUnit v3.
-
-## Como rodar
-
-**Pré-requisitos:** [.NET 10 SDK](https://dotnet.microsoft.com/download), PostgreSQL e a ferramenta do EF Core (`dotnet tool install --global dotnet-ef`).
-
-**1. Configuração.** Os dados sensíveis ficam no [user-secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets) do `Ledger.Api`. Na raiz do repositório:
-
-```bash
-dotnet user-secrets set "ConnectionStrings:LedgerConnection" "Host=localhost;Port=5432;Database=ledger;Username=SEU_USUARIO;Password=SUA_SENHA" --project Ledger.Api
-dotnet user-secrets set "AdminEmail" "seu-email@exemplo.com" --project Ledger.Api
-dotnet user-secrets set "Jwt:Chave" "$(openssl rand -base64 64 | tr -d '\n')" --project Ledger.Api
-```
-
-`Jwt:Chave` assina os tokens (no mínimo 32 bytes) e nunca vai para o repositório. Emissor, destinatário e validades ficam na seção `Jwt` do `appsettings.json`, e as origens liberadas no CORS, em `Cors:OrigensPermitidas`. `AdminEmail` é o usuário promovido a `Admin` na inicialização (ele precisa já estar registrado). O user-secrets só é lido em Development; nos outros ambientes, use variáveis de ambiente (por exemplo, `ConnectionStrings__LedgerConnection`).
-
-**2. Banco de dados:**
-
-```bash
-dotnet ef database update --project Ledger.Infrastructure --startup-project Ledger.Api
-```
-
-**3. Execução:**
-
-```bash
-dotnet dev-certs https --trust
-dotnet run --project Ledger.Api --launch-profile https
-```
-
-A API sobe em `https://localhost:7251` e o Swagger fica em `https://localhost:7251/swagger`. Na inicialização, os seeds criam a role `Admin` e a conta Caixa.
-
-**4. Primeiro uso:**
-1. `POST /auth/registrar` e depois `POST /auth/login`, os dois com `email` e `senha`; copie o `token`.
-2. No Swagger, clique em **Authorize** e cole o token (sem o prefixo `Bearer`). No Postman, use `Authorization: Bearer <token>`.
-3. Crie uma conta (`POST /Conta`) e faça um depósito (`POST /Lancamento/deposito`).
-4. Para virar `Admin`, registre o e-mail do `AdminEmail`, reinicie a API e faça login de novo.
+</details>

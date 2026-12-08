@@ -16,6 +16,16 @@ public static class AutenticacaoExtensions
             .AddEntityFrameworkStores<LedgerContext>()
             .AddSignInManager();
 
+        services.Configure<IdentityOptions>(opcoes =>
+        {
+            opcoes.Password.RequireNonAlphanumeric = true;
+            opcoes.Password.RequireDigit = true;
+            opcoes.Password.RequiredLength = 8;
+            
+            opcoes.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
+            opcoes.Lockout.MaxFailedAccessAttempts = 5;
+        });
+
         //validar token
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(opcoes =>
         {
