@@ -1,0 +1,24 @@
+services:
+  banco:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: ledger
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ledger
+      
+    volumes:
+      - ledger-dados:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5433:5432"
+  api:
+    build: .
+    environment:
+      ConnectionStrings__LedgerConnection: "Host=banco;Port=5432;Database=ledger;Username=ledger;Password=${POSTGRES_PASSWORD}"
+      Jwt__Chave: ${JWT_CHAVE}
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      - banco
+
+volumes:
+  ledger-dados:
