@@ -38,9 +38,9 @@ public class LedgerWebApplicationFactory : WebApplicationFactory<Program>, IAsyn
     public async ValueTask InitializeAsync()
     {
         await _postgresContainer.StartAsync();
-        
-        await using var contexto = CriarContexto();
-        await contexto.Database.MigrateAsync();
+
+        // Sobe a API sem migrar antes: as tabelas precisam ser criadas pelo próprio Program.cs
+        using var cliente = CreateClient();
 
         await using var conexao = new NpgsqlConnection(_postgresContainer.GetConnectionString());
         await conexao.OpenAsync();

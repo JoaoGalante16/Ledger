@@ -10,15 +10,31 @@ services:
       - ledger-dados:/var/lib/postgresql/data
     ports:
       - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "ledger", "-d", "ledger"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
   api:
     build: .
     environment:
       ConnectionStrings__LedgerConnection: "Host=banco;Port=5432;Database=ledger;Username=ledger;Password=${POSTGRES_PASSWORD}"
       Jwt__Chave: ${JWT_CHAVE}
+      Cors__OrigensPermitidas__0: "http://localhost:8081"
+      Cors__OrigensPermitidas__1: "http://127.0.0.1:8081"
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
-      - banco
+      banco:
+        condition: service_healthy
+
+  front:
+    image: nginx:1.30-alpine
+    volumes:
+      - ./Ledger.Front:/usr/share/nginx/html:ro
+    ports:
+      - "127.0.0.1:8081:80"
 
 volumes:
   ledger-dados:
