@@ -1,0 +1,26 @@
+# 1. Resultado de build (vai ser gerado de novo dentro do container)
+**/bin/
+**/obj/
+
+# 2. Git e IDE
+.git/
+.gitignore
+.gitattributes
+.idea/
+.claude/
+*.user
+
+# 3. O que a API não precisa
+Ledger/
+Ledger.Front/
+Ledger.Tests/
+TestResults/
+README.md
+
+# 4. Arquivos do próprio Docker
+Dockerfile
+.dockerignore
+docker-compose*.yml
+
+# 5. Segredos (vamos criar um .env no compose)
+.env
