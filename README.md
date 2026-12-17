@@ -5,6 +5,7 @@
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169E1?logo=postgresql&logoColor=white)
 ![JWT](https://img.shields.io/badge/Auth-JWT-000000?logo=jsonwebtokens&logoColor=white)
 ![xUnit](https://img.shields.io/badge/Testes-xUnit%20%2B%20Testcontainers-5C2D91)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 
 API REST de livro-razão (ledger) em .NET 10 com PostgreSQL. Contas, transferências, depósitos e saques em **partidas dobradas**, com o saldo protegido contra operações simultâneas na mesma conta. Acompanha um front simples em HTML e JavaScript.
 
@@ -15,6 +16,7 @@ API REST de livro-razão (ledger) em .NET 10 com PostgreSQL. Contas, transferên
 - **Clean Architecture + DDD**: o domínio não depende de EF Core nem de ASP.NET, e a `Conta` é um agregado que protege as próprias regras.
 - **Segurança em camadas**: JWT com refresh token de uso único, bloqueio por senhas erradas, headers de segurança, CSP no front e limite de tamanho nos campos ([detalhes](#segurança)).
 - **246 testes**, incluindo integração com PostgreSQL de verdade via Testcontainers.
+- **Sobe com um comando**: `docker compose up` cria o banco, aplica as migrations e sobe a API e o front ([como rodar](#como-rodar)).
 - **Erros em `ProblemDetails`** e **log estruturado** com Serilog, sem dados pessoais.
 
 ## Arquitetura
@@ -68,6 +70,8 @@ sequenceDiagram
 | **Política de autorização** (`AdministrarLancamentos`) no lugar da role direto no endpoint | A regra fica num lugar só e o nome diz o que a pessoa pode fazer | Mais um ponto de configuração |
 | **`404` para conta de outro usuário** | Não revela que a conta existe | — |
 | **Token em memória no front** (variável JavaScript, sem `localStorage`) | O token não fica salvo no navegador depois que a aba fecha | Recarregar a página pede login de novo |
+| **Migrations aplicadas na inicialização da API**, antes dos seeds | O projeto sobe do zero sem rodar o `dotnet ef` na mão, e os testes de API cobrem esse caminho | Com várias réplicas subindo juntas, todas tentariam migrar. Nesse cenário, a migration iria para um passo separado do deploy |
+| **Imagem da API em duas etapas** (SDK compila, runtime do ASP.NET roda) | A imagem final tem cerca de 390 MB, sem compilador nem código-fonte, e roda com um usuário sem privilégios de root | O primeiro build baixa a imagem do SDK, de mais de 1 GB |
 
 ## Segurança
 
@@ -83,7 +87,8 @@ sequenceDiagram
 | Clickjacking, MIME sniffing, vazamento de URL | `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` em todas as respostas, inclusive `401` e `500` | `HeadersDeSegurancaExtensions` |
 | Tráfego sem criptografia | Redirecionamento para HTTPS e HSTS fora de Development; o header `Server` não é enviado | `Program.cs` |
 | Outro site chamando a API pelo navegador | CORS liberado só para as origens configuradas | `CorsExtensions` |
-| Vazamento de segredos e dados pessoais | Chave do JWT e connection string no user-secrets; CPF, nome, e-mail, senha e token nunca vão para o log | `appsettings`, Serilog |
+| Vazamento de segredos e dados pessoais | Chave do JWT e connection string no user-secrets ou, no Docker, num `.env` fora do Git e fora da imagem; CPF, nome, e-mail, senha e token nunca vão para o log | `appsettings`, `.env`, Serilog |
+| Invasão do container | A API roda com um usuário sem root, numa imagem sem SDK nem código-fonte; as portas do banco, da API e do front só aceitam conexões da própria máquina (`127.0.0.1`) | `Dockerfile`, `docker-compose.yml` |
 
 A CSP foi testada à mão: com `innerHTML` no lugar de `textContent`, uma conta chamada `<img src=x onerror=...>` executa o código sem a CSP e é bloqueada com ela.
 
@@ -100,7 +105,7 @@ Os testes de concorrência disparam requisições simultâneas e conferem o banc
 - Transferências cruzadas entre duas contas ao mesmo tempo: todas aprovadas, com os saldos corretos.
 - Depósito e encerramento ao mesmo tempo: nenhuma conta termina encerrada com saldo.
 
-Os testes de integração sobem um PostgreSQL em container com o Testcontainers (não usam o banco de desenvolvimento), limpam os dados com o Respawn antes de cada teste e, no caso da API, sobem a aplicação em memória com a `WebApplicationFactory`.
+Os testes de integração sobem um PostgreSQL em container com o Testcontainers (não usam o banco de desenvolvimento), limpam os dados com o Respawn antes de cada teste e, no caso da API, sobem a aplicação em memória com a `WebApplicationFactory`, deixando a própria API criar as tabelas, como acontece no Docker.
 
 ```bash
 dotnet test
@@ -110,7 +115,35 @@ Precisa do **Docker em execução**. O `global.json` configura o `dotnet test` p
 
 ## Como rodar
 
-**Pré-requisitos:** [.NET 10 SDK](https://dotnet.microsoft.com/download), PostgreSQL e a ferramenta do EF Core (`dotnet tool install --global dotnet-ef`).
+### Com Docker (recomendado)
+
+**Pré-requisito:** [Docker](https://docs.docker.com/get-docker/) com o Compose. Não precisa instalar .NET nem PostgreSQL.
+
+**1.** Crie o `.env` a partir do exemplo e troque os dois valores (a chave do JWT precisa de no mínimo 32 caracteres; `openssl rand -base64 48` gera uma):
+
+```bash
+cp .env.example .env
+```
+
+**2.** Suba tudo:
+
+```bash
+docker compose up -d --build
+```
+
+| Serviço | Endereço | O que é |
+| --- | --- | --- |
+| `front` | `http://localhost:8081` | o front, servido por um nginx |
+| `api` | `http://localhost:8080` | a API, construída pelo `Dockerfile` |
+| `banco` | `localhost:5433` | o PostgreSQL 16, com os dados no volume `ledger-dados` |
+
+A API só sobe depois que o banco responde ao healthcheck e, ao iniciar, aplica as migrations e cria a role `Admin` e a conta Caixa. No Docker ela roda como `Production`, então não tem Swagger: use o front ou o Postman.
+
+Para parar, `docker compose down`. Os dados continuam no volume; `docker compose down -v` apaga o banco também.
+
+### Sem Docker (pelo Rider ou pelo terminal)
+
+**Pré-requisitos:** [.NET 10 SDK](https://dotnet.microsoft.com/download) e PostgreSQL.
 
 **1. Configuração.** Os dados sensíveis ficam no [user-secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets) do `Ledger.Api`. Na raiz do repositório:
 
@@ -122,22 +155,16 @@ dotnet user-secrets set "Jwt:Chave" "$(openssl rand -base64 64 | tr -d '\n')" --
 
 `Jwt:Chave` assina os tokens (no mínimo 32 bytes) e nunca vai para o repositório. Emissor, destinatário e validades ficam na seção `Jwt` do `appsettings.json`, e as origens liberadas no CORS, em `Cors:OrigensPermitidas` do `appsettings.Development.json`. `AdminEmail` é o usuário promovido a `Admin` na inicialização (ele precisa já estar registrado). O user-secrets só é lido em Development; nos outros ambientes, use variáveis de ambiente (por exemplo, `ConnectionStrings__LedgerConnection`).
 
-**2. Banco de dados:**
-
-```bash
-dotnet ef database update --project Ledger.Infrastructure --startup-project Ledger.Api
-```
-
-**3. API:**
+**2. API:**
 
 ```bash
 dotnet dev-certs https --trust
 dotnet run --project Ledger.Api --launch-profile https
 ```
 
-A API sobe em `https://localhost:7251` e o Swagger fica em `https://localhost:7251/swagger`. Na inicialização, os seeds criam a role `Admin` e a conta Caixa.
+A API sobe em `https://localhost:7251` e o Swagger fica em `https://localhost:7251/swagger`. Na inicialização, ela aplica as migrations pendentes e os seeds criam a role `Admin` e a conta Caixa.
 
-**4. Front.** Sirva a pasta `Ledger.Front` numa das origens liberadas no CORS, por exemplo:
+**3. Front.** Sirva a pasta `Ledger.Front` numa das origens liberadas no CORS, por exemplo:
 
 ```bash
 cd Ledger.Front && python3 -m http.server 5500 --bind 127.0.0.1
@@ -145,7 +172,7 @@ cd Ledger.Front && python3 -m http.server 5500 --bind 127.0.0.1
 
 E abra `http://127.0.0.1:5500`. Pelo Rider, abrir o `index.html` no navegador também funciona (`localhost:63342`). O front faz login, criação de contas, depósito, saque e transferência, e renova o token sozinho quando ele vence.
 
-**5. Primeiro uso pelo Swagger:**
+**4. Primeiro uso pelo Swagger:**
 1. `POST /auth/registrar` e depois `POST /auth/login`, os dois com `email` e `senha`; copie o `token`.
 2. Clique em **Authorize** e cole o token (sem o prefixo `Bearer`). No Postman, use `Authorization: Bearer <token>`.
 3. Crie uma conta (`POST /Conta`) e faça um depósito (`POST /Lancamento/deposito`).
@@ -158,6 +185,7 @@ E abra `http://127.0.0.1:5500`. Pelo Rider, abrir o `index.html` no navegador ta
 - Repository + Unit of Work, AutoMapper, FluentResults
 - `IExceptionHandler` + `ProblemDetails`, Serilog, Swagger UI (Swashbuckle)
 - Front em HTML, CSS e JavaScript puro (`fetch`)
+- Docker (imagem em duas etapas) e Docker Compose com PostgreSQL e nginx
 - Testes: xUnit v3, Moq, Bogus, Testcontainers (PostgreSQL), Respawn e `WebApplicationFactory`
 
 <details>
@@ -266,6 +294,8 @@ Todas no formato `ProblemDetails` (RFC 7807):
 | `Ledger.Infrastructure` | EF Core (`LedgerContext`, migrations), repositórios, Unit of Work, Identity, geração do JWT e seeds |
 | `Ledger.Api` | Controllers, tratamento global de exceções, políticas, CORS, headers de segurança, Serilog, Swagger e configuração |
 | `Ledger.Front` | Tela única em HTML e JavaScript que consome a API |
+
+Na raiz ficam o `Dockerfile` da API, o `docker-compose.yml` (banco, API e front) e o `.env.example` com as variáveis que o Compose lê.
 
 ```
 Ledger.Domain/

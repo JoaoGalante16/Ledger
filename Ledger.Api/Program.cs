@@ -50,6 +50,9 @@ app.UseSerilogRequestLogging(opcoes =>
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
+// Cria as tabelas que faltam (as migrations ainda não aplicadas)
+await app.AplicarMigrationsAsync();
+
 // Cria o admin e a conta Caixa, se ainda não existirem
 await app.ExecutarSeedsAsync();
 

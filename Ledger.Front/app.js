@@ -1,7 +1,8 @@
 // ===== Configuração e estado =====
 
 
-const API = "https://localhost:7251";
+// No Docker o front roda na porta 8081 e a API na 8080; rodando pelo Rider, a API fica na 7251
+const API = location.port === "8081" ? "http://localhost:8080" : "https://localhost:7251";
 
 let token = null;
 let refreshToken = null;

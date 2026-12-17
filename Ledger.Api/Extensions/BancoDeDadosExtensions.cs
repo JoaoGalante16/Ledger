@@ -16,4 +16,11 @@ public static class BancoDeDadosExtensions
 
         return services;
     }
+
+    public static async Task AplicarMigrationsAsync(this WebApplication app)
+    {
+        using var scope = app.Services.CreateScope();
+        var contexto = scope.ServiceProvider.GetRequiredService<LedgerContext>();
+        await contexto.Database.MigrateAsync();
+    }
 }
